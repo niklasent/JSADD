@@ -1,56 +1,61 @@
 (() => {
-    // Modify console.clear function for ConClear detection.
-    const CONSOLE_CLEAR_TIME_THRESHOLD_MS = 2000;
-    var lastCallTime = undefined;
+    const INSTALL_MARKER = Symbol.for("jsadd.consoleMonitor.installed");
+    if (console[INSTALL_MARKER]) return;
 
-    console.clear = (function(originalConsoleClear) {
-        function extendsConsoleClear() {
-            var thisCallTime = performance.now();
-            if (lastCallTime) {
-                if ((thisCallTime - lastCallTime) < CONSOLE_CLEAR_TIME_THRESHOLD_MS) {
-                    var msg = {
-                        req: "ADT",
-                        data: ["conclear"]
-                    };
-                    window.postMessage(msg);
-                }
-            }
-            originalConsoleClear();
-            lastCallTime = thisCallTime;
+    Object.defineProperty(console, INSTALL_MARKER, {
+        value: true,
+        configurable: false,
+        enumerable: false
+    });
+
+    const CLEAR_WINDOW_MS = 2000;
+    const CLEAR_THRESHOLD = 3;
+    const excludedFunctions = new Set([
+        "clear", "count", "countReset", "group", "groupCollapsed",
+        "groupEnd", "time", "timeEnd"
+    ]);
+    let clearCallTimes = [];
+
+    function report(technique) {
+        window.postMessage({req: "ADT", data: [technique]});
+    }
+
+    function replaceDataMethod(target, key, createWrapper) {
+        const descriptor = Object.getOwnPropertyDescriptor(target, key);
+        if (!descriptor || typeof descriptor.value !== "function" || !descriptor.configurable) return;
+
+        const wrapper = createWrapper(descriptor.value);
+        Object.defineProperty(target, key, {...descriptor, value: wrapper});
+    }
+
+    function hasInspectionHook(argument) {
+        if ((typeof argument !== "object" && typeof argument !== "function") || argument === null) return false;
+
+        try {
+            const idDescriptor = Object.getOwnPropertyDescriptor(argument, "id");
+            const toStringDescriptor = Object.getOwnPropertyDescriptor(argument, "toString");
+            return typeof idDescriptor?.get === "function" ||
+                typeof toStringDescriptor?.get === "function" ||
+                typeof toStringDescriptor?.value === "function";
         }
-        return extendsConsoleClear;
-    })(console.clear);
+        catch (_error) {
+            return false;
+        }
+    }
 
-    // Modify console functions for LogGet detection.
-    const EXCLUDED_FUNCTIONS = ["clear", "count", "countReset", "group", "groupCollapsed", "groupEnd", "time", "timeEnd"];
+    replaceDataMethod(console, "clear", (originalClear) => function(...args) {
+        const now = performance.now();
+        clearCallTimes = clearCallTimes.filter((timestamp) => now - timestamp <= CLEAR_WINDOW_MS);
+        clearCallTimes.push(now);
+        if (clearCallTimes.length === CLEAR_THRESHOLD) report("conclear");
+        return Reflect.apply(originalClear, this, args);
+    });
 
-    for (let key in console) {
-        if (typeof console[key] === "function" && !(EXCLUDED_FUNCTIONS.includes(key))) {
-            var originalConsoleFunction = console[key];
-            console[key] = function(...args) {
-                args.forEach((argument) => {
-                    if (argument !== undefined) {
-                        if (argument.toString !== undefined) {
-                            if (argument.hasOwnProperty("toString")) {
-                                var msg = {
-                                    req: "ADT",
-                                    data: ["logget"]
-                                };
-                                window.postMessage(msg);
-                            }
-                        }
-                        if (typeof argument.id === "function") {
-                            var msg = {
-                                req: "ADT",
-                                data: ["logget"]
-                            };
-                            window.postMessage(msg);
-                        }
-                    }
-                });
-                try {originalConsoleFunction.apply(console, args);}
-                catch(e){}
-            }
-        };
-    };
+    for (const key of Reflect.ownKeys(console)) {
+        if (typeof key !== "string" || excludedFunctions.has(key)) continue;
+        replaceDataMethod(console, key, (originalFunction) => function(...args) {
+            if (args.some(hasInspectionHook)) report("logget");
+            return Reflect.apply(originalFunction, this, args);
+        });
+    }
 })();

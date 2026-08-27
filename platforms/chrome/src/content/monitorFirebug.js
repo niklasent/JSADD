@@ -1,18 +1,7 @@
 (() => {
-    if (globalThis.Firebug) {
-        if (globalThis.Firebug.chrome) {
-            const originalFirebug = globalThis.Firebug.chrome.isInitialized;
-            
-            Object.defineProperty(globalThis.Firebug.chrome, "isInitialized", {
-                get: function () {
-                    var msg = {
-                        req: "ADT",
-                        data: ["firebug"]
-                    }
-                    window.postMessage(msg);
-                    return originalFirebug;
-                }
-            });
-        }
+    // Firebug Lite is a legacy signal. Merely report its presence without
+    // redefining application-owned properties or changing their descriptors.
+    if (globalThis.Firebug?.chrome?.isInitialized !== undefined) {
+        window.postMessage({req: "ADT", data: ["firebug"]});
     }
 })();
