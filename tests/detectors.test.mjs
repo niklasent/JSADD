@@ -28,6 +28,7 @@ test("console wrappers call the matching original method and preserve failures",
         performance: {now: () => now},
         window: {postMessage: (message) => messages.push(message)}
     };
+    context[Symbol.for("jsadd.pageBridge.report")] = (evidence) => messages.push(evidence);
 
     await runContentScript("modifyConsole.js", context);
 
@@ -40,7 +41,7 @@ test("console wrappers call the matching original method and preserve failures",
     consoleObject.clear();
     now = 1000;
     consoleObject.clear();
-    assert.equal(messages.filter(({data}) => data?.includes("conclear")).length, 1);
+    assert.equal(messages.filter(({technique}) => technique === "conclear").length, 1);
 });
 
 test("builtin monitor reports writes without blocking them", async () => {
@@ -52,6 +53,7 @@ test("builtin monitor reports writes without blocking them", async () => {
         String,
         JSON
     };
+    context[Symbol.for("jsadd.pageBridge.report")] = (evidence) => messages.push(evidence);
     const sandbox = await runContentScript("builtinWrapper.js", context);
     const replacement = () => "replacement";
 
@@ -59,7 +61,7 @@ test("builtin monitor reports writes without blocking them", async () => {
 
     assert.equal(sandbox.console.log, replacement);
     assert.equal(sandbox.console.log(), "replacement");
-    assert.equal(messages.filter(({data}) => data?.includes("modbuilt")).length, 1);
+    assert.equal(messages.filter(({technique}) => technique === "modbuilt").length, 1);
 });
 
 test("window monitor returns live values from original accessors", async () => {
@@ -76,10 +78,12 @@ test("window monitor returns live values from original accessors", async () => {
     const windowObject = Object.create(windowPrototype);
     windowObject.postMessage = (message) => messages.push(message);
 
-    await runContentScript("monitorWindow.js", {
+    const context = {
         window: windowObject,
         performance: {now: () => 100}
-    });
+    };
+    context[Symbol.for("jsadd.pageBridge.report")] = (evidence) => messages.push(evidence);
+    await runContentScript("monitorWindow.js", context);
 
     assert.equal(windowObject.innerWidth, 100);
     dimensions.innerWidth = 640;
@@ -87,7 +91,7 @@ test("window monitor returns live values from original accessors", async () => {
     void windowObject.outerWidth;
     void windowObject.innerHeight;
     void windowObject.outerHeight;
-    assert.equal(messages.filter(({data}) => data?.includes("widthdiff")).length, 1);
+    assert.equal(messages.filter(({technique}) => technique === "widthdiff").length, 1);
 });
 
 test("shortcut observer is passive and reports a trusted prevented shortcut", async () => {
@@ -109,11 +113,13 @@ test("shortcut observer is passive and reports a trusted prevented shortcut", as
 
     const windowObject = new MockEventTarget();
     windowObject.postMessage = (message) => messages.push(message);
-    await runContentScript("modifyEventTargets.js", {
+    const context = {
         EventTarget: MockEventTarget,
         window: windowObject,
         queueMicrotask
-    });
+    };
+    context[Symbol.for("jsadd.pageBridge.report")] = (evidence) => messages.push(evidence);
+    await runContentScript("modifyEventTargets.js", context);
 
     assert.equal(dispatchCount, 0);
     windowObject.addEventListener("keydown", (event) => event.defaultPrevented = true);
@@ -129,5 +135,5 @@ test("shortcut observer is passive and reports a trusted prevented shortcut", as
     });
     await Promise.resolve();
 
-    assert.equal(messages.filter(({data}) => data?.includes("shortcut")).length, 1);
+    assert.equal(messages.filter(({technique}) => technique === "shortcut").length, 1);
 });

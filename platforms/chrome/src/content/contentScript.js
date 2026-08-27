@@ -1,59 +1,62 @@
-(async () => {
-    var active = (await chrome.storage.sync.get({ active: true })).active;
+(() => {
+    const protocol = globalThis.JSADD_PROTOCOL;
+    const channelId = crypto.randomUUID();
+    const siteADTs = [];
+    let enabled = false;
+    let port;
 
-    if (!active) {
-        return;
+    function configurePageBridge() {
+        if (!enabled) return;
+        window.postMessage(protocol.createControlMessage("configure", channelId), location.origin);
     }
 
-    var siteADTs = [];
-
-    // Obtain tab ID.
-    const tab = await chrome.runtime.sendMessage({ req: "tabId" });
-    const tabIdentifier = tab.tabId;
-
-    // Set up communication with background script. Update storage for reported ADTs.
-    var port = chrome.runtime.connect({name: "adt_background_check"});
-    port.onMessage.addListener(function(msg) {
-        if (!siteADTs.includes(msg.adt)) {
-            siteADTs.push(msg.adt);
-        }
+    function storeDetection(technique) {
+        if (!siteADTs.includes(technique)) siteADTs.push(technique);
         updateStorage(siteADTs);
-        chrome.runtime.sendMessage({ req: "badgeUpdate" });
+        chrome.runtime.sendMessage({req: "badgeUpdate"});
+    }
+
+    window.addEventListener("message", (event) => {
+        const message = event.data;
+        if (
+            event.source === window &&
+            event.origin === location.origin &&
+            message?.namespace === protocol.NAMESPACE &&
+            message?.version === protocol.VERSION &&
+            message?.type === "ready"
+        ) {
+            configurePageBridge();
+            return;
+        }
+
+        if (!enabled) return;
+        const evidence = protocol.validateBridgeEvent(event, channelId, location.origin);
+        if (evidence) storeDetection(evidence.technique);
     });
 
-    // Communication with other content scripts.
-    window.onmessage = (msg) => {
-        // Update storage for reported ADTs.
-        if (msg.data.req === "ADT") {
-            for (adt of msg.data.data) {
-                if (!siteADTs.includes(adt)) {
-                    siteADTs.push(adt);
-                }
-            }
-            updateStorage(siteADTs);
-            chrome.runtime.sendMessage({ req: "badgeUpdate" });
-        }
-        // Forward ADT check requests to background.
-        else {
-            let adt = msg.data.req;
-            port.postMessage({req: adt, tabId: tabIdentifier});
-        }
-    };
-    
-    // Communication with background script.
-    chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-        if(msg.req === "badge") {
-            sendResponse({count: siteADTs.length});
-        };
+    chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+        if (message.req === "badge") sendResponse({count: siteADTs.length});
     });
+
+    void initialize();
+
+    async function initialize() {
+        enabled = (await chrome.storage.sync.get({active: true})).active;
+        if (!enabled) return;
+
+        port = chrome.runtime.connect({name: "adt_background_check"});
+        port.onMessage.addListener((message) => {
+            if (protocol.TECHNIQUES.has(message.adt)) storeDetection(message.adt);
+        });
+
+        configurePageBridge();
+
+        const debuggerDisabled = (await chrome.storage.sync.get({noDebugger: false})).noDebugger;
+        if (!debuggerDisabled) port.postMessage({req: "trigbreak"});
+    }
 })();
 
 function updateStorage(data) {
-    let key = location.href + "_ADT";
-    let storage = chrome.storage.local;
-    // let storage = chrome.storage.sync;
-    storage.get(key, (items) => {
-        if (items[key] != undefined) storage.remove(key);
-        storage.set({[key]: data})
-    });
+    const key = `${location.href}_ADT`;
+    chrome.storage.local.set({[key]: data});
 }

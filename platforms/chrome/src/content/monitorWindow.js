@@ -11,6 +11,7 @@
     const ACCESS_WINDOW_MS = 1000;
     const monitoredProperties = ["innerWidth", "outerWidth", "innerHeight", "outerHeight"];
     const lastAccess = new Map();
+    const report = globalThis[Symbol.for("jsadd.pageBridge.report")];
 
     function reportAccess(property) {
         const now = performance.now();
@@ -20,7 +21,11 @@
         }
 
         if (monitoredProperties.every((key) => lastAccess.has(key))) {
-            window.postMessage({req: "ADT", data: ["widthdiff"]});
+            report?.({
+                technique: "widthdiff",
+                confidence: "low",
+                details: {properties: monitoredProperties.join(","), windowMs: ACCESS_WINDOW_MS}
+            });
             lastAccess.clear();
         }
     }

@@ -8,7 +8,7 @@ import {
 
 function createScriptingMock(initialIds = []) {
     const scripts = new Map(initialIds.map((id) => [id, {id}]));
-    const calls = {register: [], unregister: []};
+    const calls = {register: [], unregister: [], update: []};
 
     return {
         calls,
@@ -17,6 +17,10 @@ function createScriptingMock(initialIds = []) {
         },
         async registerContentScripts(entries) {
             calls.register.push(entries.map(({id}) => id));
+            entries.forEach((entry) => scripts.set(entry.id, entry));
+        },
+        async updateContentScripts(entries) {
+            calls.update.push(entries.map(({id}) => id));
             entries.forEach((entry) => scripts.set(entry.id, entry));
         },
         async unregisterContentScripts({ids}) {
@@ -33,14 +37,15 @@ test("registers each detector phase exactly once", async () => {
     await reconcileDetectorScripts(scripting, true);
 
     assert.deepEqual(scripting.calls.register, [DETECTOR_SCRIPT_IDS]);
+    assert.deepEqual(scripting.calls.update, [DETECTOR_SCRIPT_IDS]);
 });
 
 test("removes legacy registrations before registering stable IDs", async () => {
-    const scripting = createScriptingMock(["0_modifyConsole", "1_scanTechniques"]);
+    const scripting = createScriptingMock(["0_modifyConsole", "1_scanTechniques", "jsadd-main-idle"]);
 
     await reconcileDetectorScripts(scripting, true);
 
-    assert.deepEqual(scripting.calls.unregister, [["0_modifyConsole", "1_scanTechniques"]]);
+    assert.deepEqual(scripting.calls.unregister, [["0_modifyConsole", "1_scanTechniques", "jsadd-main-idle"]]);
     assert.deepEqual(scripting.calls.register, [DETECTOR_SCRIPT_IDS]);
 });
 

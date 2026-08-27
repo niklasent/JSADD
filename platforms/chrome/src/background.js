@@ -67,12 +67,17 @@ chrome.debugger.onEvent.addListener((src, method, params) => {
 // Set up long-lived connection for ADT background check.
 chrome.runtime.onConnect.addListener(async function(port) {
     if (port.name === "adt_background_check") {
+        const tabId = port.sender?.tab?.id;
+        if (!Number.isInteger(tabId)) return;
+        portTabMap[tabId] = port;
         port.onMessage.addListener(async function(msg) {
-            portTabMap[msg.tabId] = port;
             if (msg.req === "trigbreak") {
                 var debuggerDisabled = (await chrome.storage.sync.get({ noDebugger: false })).noDebugger;
-                if (!debuggerDisabled) checkTrigBreak(msg.tabId);
+                if (!debuggerDisabled) checkTrigBreak(tabId);
             }
+        });
+        port.onDisconnect.addListener(() => {
+            if (portTabMap[tabId] === port) delete portTabMap[tabId];
         });
     }
     else if (port.name === "popup_port") {
