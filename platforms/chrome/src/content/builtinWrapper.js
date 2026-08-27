@@ -1,18 +1,45 @@
 (() => {
-    // Use JS Proxies for ModBuilt.
-    const modbuiltHandler = {
-        set(target, prop, receiver) {
-            if (typeof receiver === 'function') {
-                var msg = {
-                    req: "ADT",
-                    data: ["modbuilt"]
-                };
-                window.postMessage(msg);
-            }
-        }
-    };
+    const INSTALL_MARKER = Symbol.for("jsadd.builtinMonitor.installed");
+    if (globalThis[INSTALL_MARKER]) return;
 
-    console = new Proxy(console, modbuiltHandler);
-    String = new Proxy(String, modbuiltHandler);
-    JSON = new Proxy(JSON, modbuiltHandler);
+    Object.defineProperty(globalThis, INSTALL_MARKER, {
+        value: true,
+        configurable: false,
+        enumerable: false
+    });
+
+    function reportModification() {
+        window.postMessage({req: "ADT", data: ["modbuilt"]});
+    }
+
+    function monitor(target) {
+        let forwardingSet = false;
+        return new Proxy(target, {
+            set(currentTarget, property, value, receiver) {
+                if (Reflect.has(currentTarget, property) && Reflect.get(currentTarget, property, receiver) !== value) {
+                    reportModification();
+                }
+
+                forwardingSet = true;
+                try {
+                    return Reflect.set(currentTarget, property, value, receiver);
+                }
+                finally {
+                    forwardingSet = false;
+                }
+            },
+            defineProperty(currentTarget, property, descriptor) {
+                if (!forwardingSet && Reflect.has(currentTarget, property)) reportModification();
+                return Reflect.defineProperty(currentTarget, property, descriptor);
+            },
+            deleteProperty(currentTarget, property) {
+                if (Reflect.has(currentTarget, property)) reportModification();
+                return Reflect.deleteProperty(currentTarget, property);
+            }
+        });
+    }
+
+    globalThis.console = monitor(globalThis.console);
+    globalThis.String = monitor(globalThis.String);
+    globalThis.JSON = monitor(globalThis.JSON);
 })();
