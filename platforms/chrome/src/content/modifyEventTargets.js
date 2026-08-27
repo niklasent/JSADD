@@ -25,15 +25,15 @@
 
     Reflect.apply(nativeAddEventListener, window, ["keydown", (event) => {
         if (!event.isTrusted || !isDeveloperShortcut(event)) return;
-        queueMicrotask(() => {
+        setTimeout(() => {
             if (event.defaultPrevented) reportShortcut();
-        });
+        }, 0);
     }, true]);
 
     Reflect.apply(nativeAddEventListener, window, ["contextmenu", (event) => {
         if (!event.isTrusted) return;
-        queueMicrotask(() => {
+        setTimeout(() => {
             if (event.defaultPrevented) reportShortcut();
-        });
+        }, 0);
     }, true]);
 })();

@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>TrigBreak fixture</title>
+<script>
+    setTimeout(() => {
+        const timer = setInterval(() => { debugger; }, 100);
+        setTimeout(() => clearInterval(timer), 1500);
+    }, 250);
+</script>
+<h1>Repeated debugger fixture</h1>
