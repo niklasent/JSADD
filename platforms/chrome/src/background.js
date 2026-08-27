@@ -13,12 +13,12 @@ const detectionStore = createDetectionStore(chrome.storage.session);
 let registrationQueue = Promise.resolve();
 const trigBreakScanner = createTrigBreakScanner({
     debuggerApi: chrome.debugger,
-    onDetection: async ({tabId, documentId, url, technique, confidence, details}) => {
+    onDetection: async ({tabId, documentId, url, frameId, technique, confidence, details}) => {
         await detectionStore.record({
             tabId,
             documentId,
             url,
-            evidence: {technique, confidence, details}
+            evidence: {technique, confidence, details, source: url, frameId}
         });
         await updateBadge(tabId);
     }
@@ -83,18 +83,6 @@ chrome.runtime.onConnect.addListener((port) => {
             if (!noDebugger) void trigBreakScanner.start(context.tabId, context);
         });
     }
-    else if (port.name === "popup_port") {
-        port.onMessage.addListener(async (message) => {
-            const active = message.state === true;
-            await chrome.storage.sync.set({active});
-            if (!active) await trigBreakScanner.stopAll();
-            await scheduleDetectorReconciliation();
-            if (Number.isInteger(message.tabId)) {
-                await updateBadge(message.tabId);
-                await chrome.tabs.reload(message.tabId).catch(() => undefined);
-            }
-        });
-    }
 });
 
 async function initializeSettings() {
@@ -111,6 +99,7 @@ function contextFromSender(sender) {
     if (!Number.isInteger(tabId)) return undefined;
     return {
         tabId,
+        frameId: sender.frameId ?? 0,
         documentId: sender.documentId || `frame:${sender.frameId ?? 0}:${sender.url || "unknown"}`,
         url: sender.url || sender.tab.url || ""
     };
@@ -128,13 +117,25 @@ async function handleRuntimeMessage(message, sender) {
     if (message?.type === "recordDetection") {
         const context = contextFromSender(sender);
         if (!context) return {ok: false};
-        await detectionStore.record({...context, evidence: message.evidence});
+        await detectionStore.record({
+            ...context,
+            evidence: {...message.evidence, source: context.url, frameId: context.frameId}
+        });
         await updateBadge(context.tabId);
         return {ok: true};
     }
 
     if (message?.type === "getResults" && Number.isInteger(message.tabId)) {
         return {ok: true, state: await detectionStore.get(message.tabId)};
+    }
+
+    if (message?.type === "setActive" && Number.isInteger(message.tabId) && typeof message.active === "boolean") {
+        await chrome.storage.sync.set({active: message.active});
+        if (!message.active) await trigBreakScanner.stopAll();
+        await scheduleDetectorReconciliation();
+        await updateBadge(message.tabId);
+        await chrome.tabs.reload(message.tabId).catch(() => undefined);
+        return {ok: true};
     }
 
     if (message?.req === "badgeUpdate") {
@@ -173,7 +174,7 @@ async function updateBadge(tabId) {
     }
 
     const state = await detectionStore.get(tabId);
-    const count = new Set((state?.detections || []).map(({technique}) => technique)).size;
+    const count = state?.findings?.length || 0;
     await chrome.action.setBadgeText({text: showBadge ? String(count) : "", tabId});
     await chrome.action.setBadgeBackgroundColor({color: count === 0 ? "green" : count === 1 ? "yellow" : "red", tabId});
     await chrome.action.setIcon({
