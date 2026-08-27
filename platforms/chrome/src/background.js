@@ -1,9 +1,15 @@
 import {reconcileDetectorScripts} from "./core/scriptRegistration.mjs";
+import {createTrigBreakScanner} from "./core/trigBreakScanner.mjs";
 
 var active = true;
 var portTabMap = {};
-var callFrameIDsTabMap = {};
 var registrationQueue = Promise.resolve();
+const trigBreakScanner = createTrigBreakScanner({
+    debuggerApi: chrome.debugger,
+    onDetection: async ({tabId, technique}) => {
+        portTabMap[tabId]?.postMessage({adt: technique});
+    }
+});
 
 // Reconcile persisted dynamic registrations whenever the worker is started.
 scheduleDetectorReconciliation();
@@ -14,7 +20,6 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.runtime.onStartup.addListener(() => {
     portTabMap = {};
-    callFrameIDsTabMap = {};
     chrome.storage.local.clear();
     scheduleDetectorReconciliation();
 });
@@ -31,6 +36,10 @@ chrome.tabs.onActivated.addListener((activeInfo) => {
 });
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
     if (changeInfo.status === "complete") updateBadge(tabId);
+});
+chrome.tabs.onRemoved.addListener((tabId) => {
+    delete portTabMap[tabId];
+    void trigBreakScanner.stop(tabId);
 });
 
 // Handle requests from content scripts.
@@ -49,19 +58,10 @@ chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
 
 // Register event listener for triggered breakpoints.
 chrome.debugger.onEvent.addListener((src, method, params) => {
-    if (active) {
-        if (method === "Debugger.paused") {
-            for (const callFrame of params.callFrames) {
-                if (!callFrameIDsTabMap[src.tabId]) callFrameIDsTabMap[src.tabId] = [];
-                if (callFrameIDsTabMap[src.tabId].includes(callFrame.callFrameId)) {
-                    portTabMap[src.tabId].postMessage({adt: "trigbreak"});
-                    return;
-                }
-                else (callFrameIDsTabMap[src.tabId].push(callFrame.callFrameId));
-            }
-            chrome.debugger.sendCommand(src, "Debugger.resume");
-        }
-    }
+    if (active) void trigBreakScanner.handleEvent(src, method, params);
+});
+chrome.debugger.onDetach.addListener((src) => {
+    void trigBreakScanner.handleDetach(src);
 });
 
 // Set up long-lived connection for ADT background check.
@@ -84,6 +84,7 @@ chrome.runtime.onConnect.addListener(async function(port) {
         port.onMessage.addListener(async function(msg) {
             active = msg.state;
             await chrome.storage.sync.set({active});
+            if (!active && Number.isInteger(msg.tabId)) await trigBreakScanner.stop(msg.tabId);
             await scheduleDetectorReconciliation();
             await updateBadge(msg.tabId);
             if (Number.isInteger(msg.tabId)) chrome.tabs.reload(msg.tabId);
@@ -103,28 +104,8 @@ function scheduleDetectorReconciliation() {
     return registrationQueue;
 }
 
-/* Functions for ADT detection */
 function checkTrigBreak(tabId) {
-    // Attach and enable debugger.
-    chrome.debugger.attach({ tabId: tabId }, "1.3", () => {
-        // console.log("Attaching...", tabId);
-        if (chrome.runtime.lastError) {
-            console.log('runtime.lastError', tabId, chrome.runtime.lastError.message);
-            return;
-        }
-        // console.log("Debugger attached", tabId);
-        chrome.debugger.sendCommand({
-            tabId: tabId
-        }, "Debugger.enable", {}, (result) => {
-            if (chrome.runtime.lastError) {
-                console.log(chrome.runtime.lastError.message);
-            }
-        });
-    });
-    // Detach debugger after *2 seconds*.
-    setTimeout(() => {
-        chrome.debugger.detach({ tabId: tabId });
-    }, 2000);
+    void trigBreakScanner.start(tabId);
 }
 
 /* Functions for message handling */
