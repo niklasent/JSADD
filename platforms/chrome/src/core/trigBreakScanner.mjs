@@ -40,7 +40,7 @@ export function createTrigBreakScanner({
         }
     }
 
-    async function start(tabId) {
+    async function start(tabId, context = {}) {
         if (!Number.isInteger(tabId) || scans.has(tabId)) return false;
 
         const scan = {
@@ -49,6 +49,7 @@ export function createTrigBreakScanner({
             cancelled: false,
             locations: new Map(),
             reported: false,
+            context,
             timer: undefined
         };
         scans.set(tabId, scan);
@@ -103,6 +104,7 @@ export function createTrigBreakScanner({
             scan.reported = true;
             await onDetection({
                 tabId,
+                ...scan.context,
                 technique: "trigbreak",
                 confidence: "high",
                 details: {location: key, pauses: count}
@@ -115,11 +117,16 @@ export function createTrigBreakScanner({
         if (Number.isInteger(source?.tabId)) await cleanup(source.tabId, {detach: false});
     }
 
+    async function stopAll() {
+        await Promise.all([...scans.keys()].map((tabId) => cleanup(tabId)));
+    }
+
     return Object.freeze({
         start,
         handleEvent,
         handleDetach,
         stop: cleanup,
+        stopAll,
         hasActiveScan: (tabId) => scans.has(tabId)
     });
 }
