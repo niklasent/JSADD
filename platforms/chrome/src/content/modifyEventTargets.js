@@ -9,9 +9,10 @@
     });
 
     const nativeAddEventListener = EventTarget.prototype.addEventListener;
+    const report = globalThis[Symbol.for("jsadd.pageBridge.report")];
 
     function reportShortcut() {
-        window.postMessage({req: "ADT", data: ["shortcut"]});
+        report?.({technique: "shortcut", confidence: "high", details: {trigger: "trusted-event"}});
     }
 
     function isDeveloperShortcut(event) {

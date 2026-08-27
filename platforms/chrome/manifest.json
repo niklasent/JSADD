@@ -21,7 +21,7 @@
     "content_scripts": [
         {
             "matches": ["http://*/*", "https://*/*"],
-            "js": ["./src/content/contentScript.js"],
+            "js": ["./src/content/protocol.js", "./src/content/contentScript.js"],
             "run_at": "document_start"
         }
     ],

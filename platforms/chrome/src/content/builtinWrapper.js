@@ -7,9 +7,14 @@
         configurable: false,
         enumerable: false
     });
+    const report = globalThis[Symbol.for("jsadd.pageBridge.report")];
 
-    function reportModification() {
-        window.postMessage({req: "ADT", data: ["modbuilt"]});
+    function reportModification(operation, property) {
+        report?.({
+            technique: "modbuilt",
+            confidence: "low",
+            details: {operation, property: String(property).slice(0, 256)}
+        });
     }
 
     function monitor(target) {
@@ -17,7 +22,7 @@
         return new Proxy(target, {
             set(currentTarget, property, value, receiver) {
                 if (Reflect.has(currentTarget, property) && Reflect.get(currentTarget, property, receiver) !== value) {
-                    reportModification();
+                    reportModification("set", property);
                 }
 
                 forwardingSet = true;
@@ -29,11 +34,11 @@
                 }
             },
             defineProperty(currentTarget, property, descriptor) {
-                if (!forwardingSet && Reflect.has(currentTarget, property)) reportModification();
+                if (!forwardingSet && Reflect.has(currentTarget, property)) reportModification("define", property);
                 return Reflect.defineProperty(currentTarget, property, descriptor);
             },
             deleteProperty(currentTarget, property) {
-                if (Reflect.has(currentTarget, property)) reportModification();
+                if (Reflect.has(currentTarget, property)) reportModification("delete", property);
                 return Reflect.deleteProperty(currentTarget, property);
             }
         });
