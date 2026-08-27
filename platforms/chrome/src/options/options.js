@@ -1,8 +1,8 @@
 // Saves options to chrome.storage
-function save_options() {
-  var showBadge = document.getElementById('showBadge').checked;
-  var noDebugger = document.getElementById('noDebugger').checked;
-  var darkMode = document.getElementById('darkMode').checked;
+function saveOptions() {
+  const showBadge = document.getElementById('showBadge').checked;
+  const noDebugger = document.getElementById('noDebugger').checked;
+  const darkMode = document.getElementById('darkMode').checked;
   chrome.storage.sync.set({
     showBadge: showBadge,
     noDebugger: noDebugger,
@@ -11,8 +11,8 @@ function save_options() {
     // Call update procedures.
     chrome.runtime.sendMessage({ req: "badgeUpdate" });
     // Update status to let user know options were saved.
-    var status = document.getElementById('status');
-    status.innerHTML = "Saved! &check;";
+    const status = document.getElementById('status');
+    status.textContent = "Saved! ✓";
     setTimeout(function() {
       status.textContent = '';
     }, 3000);
@@ -20,7 +20,7 @@ function save_options() {
 }
   
 // Restores select box and checkbox state using the preferences stored in chrome.storage.
-function restore_options() {
+function restoreOptions() {
   chrome.storage.sync.get({
     showBadge: true,
     noDebugger: false,
@@ -31,5 +31,5 @@ function restore_options() {
     document.getElementById('darkMode').checked = options.darkMode;
   });
 }
-document.addEventListener('DOMContentLoaded', restore_options);
-document.getElementById('save').addEventListener('click', save_options);
+document.addEventListener('DOMContentLoaded', restoreOptions);
+document.getElementById('save').addEventListener('click', saveOptions);
