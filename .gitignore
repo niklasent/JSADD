@@ -6,3 +6,6 @@ platforms/firefox/assets/icons/unused/*
 platforms/firefox/*
 
 store_data/*
+
+node_modules/
+.DS_Store

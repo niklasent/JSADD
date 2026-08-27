@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Positive JSADD detector fixture</title>
+<script>
+    globalThis.Firebug = {chrome: {isInitialized: true}};
+    addEventListener("keydown", (event) => {
+        if (event.key === "F12") event.preventDefault();
+    });
+    addEventListener("contextmenu", (event) => event.preventDefault());
+    setTimeout(() => {
+        console.clear();
+        console.clear();
+        console.clear();
+        console.log({get id() { return "inspected"; }});
+        const originalParse = JSON.parse;
+        JSON.parse = (...args) => Reflect.apply(originalParse, JSON, args);
+        void innerWidth;
+        void outerWidth;
+        void innerHeight;
+        void outerHeight;
+    }, 100);
+</script>
+<h1>Positive detector fixture</h1>

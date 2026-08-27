@@ -116,7 +116,7 @@ test("shortcut observer is passive and reports a trusted prevented shortcut", as
     const context = {
         EventTarget: MockEventTarget,
         window: windowObject,
-        queueMicrotask
+        setTimeout
     };
     context[Symbol.for("jsadd.pageBridge.report")] = (evidence) => messages.push(evidence);
     await runContentScript("modifyEventTargets.js", context);
@@ -133,7 +133,7 @@ test("shortcut observer is passive and reports a trusted prevented shortcut", as
         metaKey: false,
         defaultPrevented: false
     });
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     assert.equal(messages.filter(({technique}) => technique === "shortcut").length, 1);
 });
