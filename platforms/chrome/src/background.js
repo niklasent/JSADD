@@ -1,143 +1,183 @@
+import {createDetectionStore} from "./core/detectionStore.mjs";
 import {reconcileDetectorScripts} from "./core/scriptRegistration.mjs";
 import {createTrigBreakScanner} from "./core/trigBreakScanner.mjs";
 
-var active = true;
-var portTabMap = {};
-var registrationQueue = Promise.resolve();
+const DEFAULT_SETTINGS = Object.freeze({
+    active: true,
+    showBadge: true,
+    noDebugger: false,
+    darkMode: false
+});
+
+const detectionStore = createDetectionStore(chrome.storage.session);
+let registrationQueue = Promise.resolve();
 const trigBreakScanner = createTrigBreakScanner({
     debuggerApi: chrome.debugger,
-    onDetection: async ({tabId, technique}) => {
-        portTabMap[tabId]?.postMessage({adt: technique});
+    onDetection: async ({tabId, documentId, url, technique, confidence, details}) => {
+        await detectionStore.record({
+            tabId,
+            documentId,
+            url,
+            evidence: {technique, confidence, details}
+        });
+        await updateBadge(tabId);
     }
 });
 
-// Reconcile persisted dynamic registrations whenever the worker is started.
 scheduleDetectorReconciliation();
 
 chrome.runtime.onInstalled.addListener(() => {
-    scheduleDetectorReconciliation();
+    void initializeSettings().then(scheduleDetectorReconciliation);
 });
 
 chrome.runtime.onStartup.addListener(() => {
-    portTabMap = {};
-    chrome.storage.local.clear();
     scheduleDetectorReconciliation();
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName === "sync" && changes.active) {
-        scheduleDetectorReconciliation();
-    }
+    if (areaName !== "sync" || !changes.active) return;
+    if (changes.active.newValue === false) void trigBreakScanner.stopAll();
+    scheduleDetectorReconciliation();
 });
 
-// Update extension badge of the current tab after tab activation and update.
-chrome.tabs.onActivated.addListener((activeInfo) => {
-    updateBadge(activeInfo.tabId);
+chrome.tabs.onActivated.addListener(({tabId}) => {
+    void updateBadge(tabId);
 });
+
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-    if (changeInfo.status === "complete") updateBadge(tabId);
+    if (changeInfo.status === "loading") void detectionStore.clear(tabId);
+    if (changeInfo.status === "complete") void updateBadge(tabId);
 });
+
 chrome.tabs.onRemoved.addListener((tabId) => {
-    delete portTabMap[tabId];
+    void detectionStore.clear(tabId);
     void trigBreakScanner.stop(tabId);
 });
 
-// Handle requests from content scripts.
-chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
-    if (active) {
-        // Respond the tab ID whenever requested.
-        if (msg.req === "tabId") {
-            sendResponse({tabId: sender.tab.id});
-        }
-        // Update badge whenever requested.
-        else if (msg.req === "badgeUpdate") {
-            updateBadge(sender.tab.id);
-        }
-    }
-});
-
-// Register event listener for triggered breakpoints.
-chrome.debugger.onEvent.addListener((src, method, params) => {
-    if (active) void trigBreakScanner.handleEvent(src, method, params);
-});
-chrome.debugger.onDetach.addListener((src) => {
-    void trigBreakScanner.handleDetach(src);
-});
-
-// Set up long-lived connection for ADT background check.
-chrome.runtime.onConnect.addListener(async function(port) {
-    if (port.name === "adt_background_check") {
-        const tabId = port.sender?.tab?.id;
-        if (!Number.isInteger(tabId)) return;
-        portTabMap[tabId] = port;
-        port.onMessage.addListener(async function(msg) {
-            if (msg.req === "trigbreak") {
-                var debuggerDisabled = (await chrome.storage.sync.get({ noDebugger: false })).noDebugger;
-                if (!debuggerDisabled) checkTrigBreak(tabId);
-            }
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    void handleRuntimeMessage(message, sender)
+        .then(sendResponse)
+        .catch((error) => {
+            console.error("JSADD message handling failed", error);
+            sendResponse({ok: false});
         });
-        port.onDisconnect.addListener(() => {
-            if (portTabMap[tabId] === port) delete portTabMap[tabId];
+    return true;
+});
+
+chrome.debugger.onEvent.addListener((source, method, params) => {
+    void trigBreakScanner.handleEvent(source, method, params);
+});
+
+chrome.debugger.onDetach.addListener((source) => {
+    void trigBreakScanner.handleDetach(source);
+});
+
+chrome.runtime.onConnect.addListener((port) => {
+    if (port.name === "adt_background_check") {
+        const context = contextFromSender(port.sender);
+        if (!context) return;
+
+        port.onMessage.addListener(async (message) => {
+            if (message.req !== "trigbreak") return;
+            const {noDebugger} = await chrome.storage.sync.get({noDebugger: false});
+            if (!noDebugger) void trigBreakScanner.start(context.tabId, context);
         });
     }
     else if (port.name === "popup_port") {
-        port.onMessage.addListener(async function(msg) {
-            active = msg.state;
+        port.onMessage.addListener(async (message) => {
+            const active = message.state === true;
             await chrome.storage.sync.set({active});
-            if (!active && Number.isInteger(msg.tabId)) await trigBreakScanner.stop(msg.tabId);
+            if (!active) await trigBreakScanner.stopAll();
             await scheduleDetectorReconciliation();
-            await updateBadge(msg.tabId);
-            if (Number.isInteger(msg.tabId)) chrome.tabs.reload(msg.tabId);
+            if (Number.isInteger(message.tabId)) {
+                await updateBadge(message.tabId);
+                await chrome.tabs.reload(message.tabId).catch(() => undefined);
+            }
         });
     }
 });
+
+async function initializeSettings() {
+    const current = await chrome.storage.sync.get(Object.keys(DEFAULT_SETTINGS));
+    const missing = Object.fromEntries(
+        Object.entries(DEFAULT_SETTINGS).filter(([key]) => current[key] === undefined)
+    );
+    if (Object.keys(missing).length > 0) await chrome.storage.sync.set(missing);
+}
+
+function contextFromSender(sender) {
+    if (sender?.documentLifecycle && sender.documentLifecycle !== "active") return undefined;
+    const tabId = sender?.tab?.id;
+    if (!Number.isInteger(tabId)) return undefined;
+    return {
+        tabId,
+        documentId: sender.documentId || `frame:${sender.frameId ?? 0}:${sender.url || "unknown"}`,
+        url: sender.url || sender.tab.url || ""
+    };
+}
+
+async function handleRuntimeMessage(message, sender) {
+    if (message?.type === "initializeDocument") {
+        const context = contextFromSender(sender);
+        if (!context) return {ok: false};
+        await detectionStore.beginDocument(context.tabId, context.documentId, context.url);
+        await updateBadge(context.tabId);
+        return {ok: true};
+    }
+
+    if (message?.type === "recordDetection") {
+        const context = contextFromSender(sender);
+        if (!context) return {ok: false};
+        await detectionStore.record({...context, evidence: message.evidence});
+        await updateBadge(context.tabId);
+        return {ok: true};
+    }
+
+    if (message?.type === "getResults" && Number.isInteger(message.tabId)) {
+        return {ok: true, state: await detectionStore.get(message.tabId)};
+    }
+
+    if (message?.req === "badgeUpdate") {
+        if (Number.isInteger(sender?.tab?.id)) await updateBadge(sender.tab.id);
+        else await updateActiveTabBadge();
+        return {ok: true};
+    }
+
+    return {ok: false};
+}
 
 function scheduleDetectorReconciliation() {
     registrationQueue = registrationQueue
         .catch(() => undefined)
         .then(async () => {
-            active = (await chrome.storage.sync.get({active: true})).active;
+            const {active} = await chrome.storage.sync.get({active: true});
             await reconcileDetectorScripts(chrome.scripting, active);
         })
         .catch((error) => console.error("Failed to reconcile detector scripts", error));
-
     return registrationQueue;
 }
 
-function checkTrigBreak(tabId) {
-    void trigBreakScanner.start(tabId);
+async function updateActiveTabBadge() {
+    const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
+    if (Number.isInteger(tab?.id)) await updateBadge(tab.id);
 }
 
-/* Functions for message handling */
 async function updateBadge(tabId) {
-    var badgeText = "";
-    var showBadge = (await chrome.storage.sync.get({ showBadge: true })).showBadge;
-    active = (await chrome.storage.sync.get({ active: true })).active;
-    if (active) {
-        chrome.tabs.sendMessage(tabId, { req: "badge" }, (response) => {
-            if (response) {
-                if (showBadge) badgeText = response.count.toString();
-                chrome.action.setBadgeText({text: badgeText, tabId: tabId});
-                if (response.count === 0) {
-                    chrome.action.setBadgeBackgroundColor({color: 'green', tabId: tabId});
-                    chrome.action.setIcon({path: '../assets/icons/benign_16.png', tabId: tabId});
-                }
-                else {
-                    if (response.count === 1) chrome.action.setBadgeBackgroundColor({color: 'yellow', tabId: tabId});
-                    else chrome.action.setBadgeBackgroundColor({color: 'red', tabId: tabId});
-                    chrome.action.setIcon({path: '../assets/icons/malicious_16.png', tabId: tabId});
-                }
-            }
-            else if (chrome.runtime.lastError) {
-                if (showBadge) badgeText = "?";
-                chrome.action.setBadgeText({text: badgeText, tabId: tabId});
-                chrome.action.setBadgeBackgroundColor({color: 'blue', tabId: tabId});
-            }
-            return true;
-        });
+    if (!Number.isInteger(tabId)) return;
+    const {active, showBadge} = await chrome.storage.sync.get({active: true, showBadge: true});
+
+    if (!active) {
+        await chrome.action.setBadgeText({text: "", tabId});
+        await chrome.action.setIcon({path: "assets/icons/jsadd_16.png", tabId});
+        return;
     }
-    else {
-        chrome.action.setBadgeText({text: badgeText, tabId: tabId});
-        chrome.action.setIcon({path: '../assets/icons/jsadd_16.png', tabId: tabId});
-    }
+
+    const state = await detectionStore.get(tabId);
+    const count = new Set((state?.detections || []).map(({technique}) => technique)).size;
+    await chrome.action.setBadgeText({text: showBadge ? String(count) : "", tabId});
+    await chrome.action.setBadgeBackgroundColor({color: count === 0 ? "green" : count === 1 ? "yellow" : "red", tabId});
+    await chrome.action.setIcon({
+        path: count === 0 ? "assets/icons/benign_16.png" : "assets/icons/malicious_16.png",
+        tabId
+    });
 }

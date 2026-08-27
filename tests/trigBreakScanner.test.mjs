@@ -100,3 +100,15 @@ test("an external detach clears scan state without detaching again", async () =>
     assert.equal(harness.calls.filter(([name]) => name === "detach").length, 0);
     assert.equal(harness.timers.size, 0);
 });
+
+test("stops all active scans when the extension is disabled", async () => {
+    const harness = createHarness();
+    await harness.scanner.start(18);
+    await harness.scanner.start(19);
+
+    await harness.scanner.stopAll();
+
+    assert.equal(harness.scanner.hasActiveScan(18), false);
+    assert.equal(harness.scanner.hasActiveScan(19), false);
+    assert.equal(harness.calls.filter(([name]) => name === "detach").length, 2);
+});

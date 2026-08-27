@@ -48,15 +48,15 @@ async function loadPopup(containerInnerHtml) {
             categoryCountElement.innerText = categoryCountString;
         });
 
-        // Present scan results.
-        const webURL = activeTab.url;
-        const storage = chrome.storage.local;
-        // const storage = chrome.storage.sync;
-        storage.get([webURL + "_ADT"], (data) => {
-            if (data[webURL + "_ADT"]) {
-                for (let i = 0; i < data[webURL + "_ADT"].length; i++) {
-                    let adt = antiDebuggingTechniques[data[webURL + "_ADT"][i]];
-                    if (!((data[webURL + "_ADT"][i] === "trigbreak") && debuggerDisabled)) {
+        // Present scan results from storage.session via the service worker.
+        const response = await chrome.runtime.sendMessage({type: "getResults", tabId: activeTab.id});
+        const detectedTechniques = [...new Set(
+            (response?.state?.detections || []).map(({technique}) => technique)
+        )];
+        if (detectedTechniques.length > 0) {
+            for (const technique of detectedTechniques) {
+                let adt = antiDebuggingTechniques[technique];
+                if (adt && !((technique === "trigbreak") && debuggerDisabled)) {
                         // Mark categories that contain an entry.
                         let categorySummaryElement = document.getElementById(adt.type + "-sum");
                         categorySummaryElement.style.backgroundColor = "red";
@@ -88,10 +88,9 @@ async function loadPopup(containerInnerHtml) {
                         listElement.appendChild(author);
                         listElement.appendChild(referenceLink);
                         categoryList.appendChild(listElement);
-                    }
                 }
             }
-        });
+        }
     }
 
     // Change appearance to dark mode when active.
