@@ -33,8 +33,8 @@ test("persists document results across store reinitialization", async () => {
     const state = await restartedWorker.get(3);
 
     assert.equal(state.documentId, "document-a");
-    assert.equal(state.detections.length, 1);
-    assert.equal(state.detections[0].observedAt, 100);
+    assert.equal(state.findings.length, 1);
+    assert.equal(state.findings[0].firstObservedAt, 100);
 });
 
 test("serializes concurrent records without losing evidence", async () => {
@@ -47,7 +47,7 @@ test("serializes concurrent records without losing evidence", async () => {
         store.record({tabId: 4, documentId: "document-a", evidence: {technique: "conclear"}})
     ]);
 
-    assert.equal((await store.get(4)).detections.length, 2);
+    assert.equal((await store.get(4)).findings.length, 2);
 });
 
 test("new documents and closed tabs clear stale results", async () => {
@@ -56,11 +56,38 @@ test("new documents and closed tabs clear stale results", async () => {
     await store.record({tabId: 5, documentId: "document-a", evidence: {technique: "shortcut"}});
 
     const nextDocument = await store.beginDocument(5, "document-b", "https://example.test/next");
-    assert.deepEqual(nextDocument.detections, []);
+    assert.deepEqual(nextDocument.findings, []);
 
     await store.record({tabId: 5, documentId: "document-a", evidence: {technique: "conclear"}});
     assert.equal((await store.get(5)).documentId, "document-b");
 
     await store.clear(5);
     assert.equal(await store.get(5), undefined);
+});
+
+test("aggregates repeated evidence and retains the strongest confidence", async () => {
+    const storage = createSessionStorage();
+    let timestamp = 10;
+    const store = createDetectionStore(storage, () => timestamp++);
+    await store.record({tabId: 6, documentId: "document-a", evidence: {
+        technique: "shortcut", confidence: "low", source: "https://example.test/", frameId: 0
+    }});
+    await store.record({tabId: 6, documentId: "document-a", evidence: {
+        technique: "shortcut", confidence: "high", source: "https://example.test/frame", frameId: 2
+    }});
+
+    const [finding] = (await store.get(6)).findings;
+    assert.equal(finding.count, 2);
+    assert.equal(finding.confidence, "high");
+    assert.equal(finding.firstObservedAt, 10);
+    assert.equal(finding.lastObservedAt, 11);
+    assert.deepEqual(finding.frameIds, [0, 2]);
+    assert.deepEqual(finding.sources, ["https://example.test/", "https://example.test/frame"]);
+});
+
+test("ignores evidence for unknown techniques", async () => {
+    const storage = createSessionStorage();
+    const store = createDetectionStore(storage);
+    const state = await store.record({tabId: 7, documentId: "document-a", evidence: {technique: "unknown"}});
+    assert.deepEqual(state.findings, []);
 });

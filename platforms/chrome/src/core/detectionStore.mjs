@@ -1,12 +1,13 @@
+import {isTechniqueId, strongestConfidence} from "./techniques.mjs";
+
 const KEY_PREFIX = "jsadd:tab:";
-const MAX_DETECTIONS_PER_DOCUMENT = 500;
 
 function storageKey(tabId) {
     return `${KEY_PREFIX}${tabId}`;
 }
 
 function emptyState(tabId, documentId, url) {
-    return {tabId, documentId, url: url || "", detections: []};
+    return {tabId, documentId, url: url || "", findings: []};
 }
 
 export function createDetectionStore(storage, now = Date.now) {
@@ -47,12 +48,32 @@ export function createDetectionStore(storage, now = Date.now) {
                 state = emptyState(tabId, documentId, url);
             }
 
-            if (evidence && typeof evidence.technique === "string" && state.detections.length < MAX_DETECTIONS_PER_DOCUMENT) {
-                state.detections.push({
+            if (!evidence || !isTechniqueId(evidence.technique)) return state;
+
+            const observedAt = now();
+            const existing = state.findings.find(({technique}) => technique === evidence.technique);
+            if (existing) {
+                existing.count += 1;
+                existing.lastObservedAt = observedAt;
+                existing.confidence = strongestConfidence(existing.confidence, evidence.confidence);
+                existing.details = evidence.details || existing.details;
+                if (Number.isInteger(evidence.frameId) && !existing.frameIds.includes(evidence.frameId)) {
+                    existing.frameIds.push(evidence.frameId);
+                }
+                if (evidence.source && !existing.sources.includes(evidence.source) && existing.sources.length < 10) {
+                    existing.sources.push(evidence.source);
+                }
+            }
+            else {
+                state.findings.push({
                     technique: evidence.technique,
-                    confidence: evidence.confidence || "low",
+                    confidence: strongestConfidence("low", evidence.confidence),
+                    count: 1,
+                    firstObservedAt: observedAt,
+                    lastObservedAt: observedAt,
                     details: evidence.details || {},
-                    observedAt: now()
+                    frameIds: Number.isInteger(evidence.frameId) ? [evidence.frameId] : [],
+                    sources: evidence.source ? [evidence.source] : []
                 });
             }
 

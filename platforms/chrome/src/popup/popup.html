@@ -1,49 +1,23 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
     <head>
-        <link href="popup.css" rel="stylesheet" type="text/css" />
-        <script type="module" src="popup.js"></script> 
+        <meta charset="utf-8">
+        <link href="popup.css" rel="stylesheet">
+        <script type="module" src="popup.js"></script>
     </head>
     <body>
-        <div id="container">
-            <div id="title">JSADD Scan Results</div>
-            <hr>
-            <div id="list-container">
-                <ul id="category-list">
-                    <li id="category-impediment">
-                        <details>
-                            <summary id="impediment-sum">
-                                <div class="category-description" id="impediment-desc">Impediment</div>
-                                <div class="category-count" id="impediment-count">0/0</div>
-                            </summary>
-                            <ul id="impediment-list"> </ul>
-                        </details>
-                    </li>
-                    <li id="category-alteration">
-                        <details>
-                            <summary id="alteration-sum">
-                                <div class="category-description" id="alteration-desc">Alteration</div>
-                                <div class="category-count" id="alteration-count">0/0</div>
-                            </summary>
-                            <ul id="alteration-list"> </ul>
-                        </details>
-                    </li>
-                    <li id="category-detection">
-                        <details>
-                            <summary id = "detection-sum">
-                                <div class="category-description" id="detection-desc">Detection</div>
-                                <div class="category-count" id="detection-count">0/0</div>
-                            </summary>
-                            <ul id="detection-list"> </ul>
-                        </details>
-                    </li>
-                </ul>
-            </div>
-            <hr>
+        <main id="container">
+            <h1 id="title">JSADD anti-debugging indicators</h1>
+            <p id="status-message" role="status"></p>
+            <ul id="category-list">
+                <li><details open><summary id="impediment-sum"><span class="category-description"></span><span class="category-count"></span></summary><ul id="impediment-list"></ul></details></li>
+                <li><details open><summary id="alteration-sum"><span class="category-description"></span><span class="category-count"></span></summary><ul id="alteration-list"></ul></details></li>
+                <li><details open><summary id="detection-sum"><span class="category-description"></span><span class="category-count"></span></summary><ul id="detection-list"></ul></details></li>
+            </ul>
             <div id="control-elements">
-                <a href="#"><img src="./img/switch-active.png" alt="Options" id="img-switch"></a>
-                <a href="#"><img src="./img/gear.png" alt="Options" id="img-options"></a>
+                <button id="button-switch" type="button"><img src="./img/switch-active.png" alt="Disable JSADD" id="img-switch"></button>
+                <button id="button-options" type="button"><img src="./img/gear.png" alt="Open options" id="img-options"></button>
             </div>
-        </div>
+        </main>
     </body>
 </html>
