@@ -3,7 +3,7 @@
     "version": "0.0.0.1",
     "description": "Detects the presence of common anti-debugging techniques implemented in a website.",
     "author": "Niklas Entschladen",
-    "permissions": ["debugger", "scripting", "storage", "tabs", "webNavigation"],
+    "permissions": ["debugger", "scripting", "storage", "tabs"],
     "host_permissions": [
         "http://*/*",
         "https://*/*"
@@ -15,7 +15,8 @@
         "128": "./assets/icons/jsadd_128.png"
     },
     "background": {
-        "service_worker": "./src/background.js"
+        "service_worker": "./src/background.js",
+        "type": "module"
     },
     "content_scripts": [
         {

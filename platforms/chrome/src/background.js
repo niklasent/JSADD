@@ -1,15 +1,28 @@
+import {reconcileDetectorScripts} from "./core/scriptRegistration.mjs";
+
 var active = true;
-var scriptidentifier = 0;
 var portTabMap = {};
 var callFrameIDsTabMap = {};
+var registrationQueue = Promise.resolve();
 
-// Clear variables at startup.
+// Reconcile persisted dynamic registrations whenever the worker is started.
+scheduleDetectorReconciliation();
+
+chrome.runtime.onInstalled.addListener(() => {
+    scheduleDetectorReconciliation();
+});
+
 chrome.runtime.onStartup.addListener(() => {
-    scriptidentifier = 0;
     portTabMap = {};
     callFrameIDsTabMap = {};
     chrome.storage.local.clear();
-    chrome.storage.sync.clear();
+    scheduleDetectorReconciliation();
+});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === "sync" && changes.active) {
+        scheduleDetectorReconciliation();
+    }
 });
 
 // Update extension badge of the current tab after tab activation and update.
@@ -65,61 +78,25 @@ chrome.runtime.onConnect.addListener(async function(port) {
     else if (port.name === "popup_port") {
         port.onMessage.addListener(async function(msg) {
             active = msg.state;
+            await chrome.storage.sync.set({active});
+            await scheduleDetectorReconciliation();
             await updateBadge(msg.tabId);
+            if (Number.isInteger(msg.tabId)) chrome.tabs.reload(msg.tabId);
         });
     }
 });
 
-// Register content scripts before page load.
-chrome.webNavigation.onCommitted.addListener((tab) => {
-    if (tab.frameId === 0 && active) {
-        // Register content scripts.
-        chrome.scripting.registerContentScripts([{
-            id: (scriptidentifier++).toString() + "_modifyEventTargets",
-            matches: ["http://*/*", "https://*/*"],
-            js: ['./src/content/modifyEventTargets.js'],
-            world: 'MAIN',
-            runAt: "document_start"
-        }, {
-            id: (scriptidentifier++).toString() + "_modifyConsole",
-            matches: ["http://*/*", "https://*/*"],
-            js: ['./src/content/modifyConsole.js'],
-            world: 'MAIN',
-            runAt: "document_start"
-        }, {
-            id: (scriptidentifier++).toString() + "_builtinWrapper",
-            matches: ["http://*/*", "https://*/*"],
-            js: ['./src/content/builtinWrapper.js'],
-            world: 'MAIN',
-            runAt: "document_start"
-        }, {
-            id: (scriptidentifier++).toString() + "_monitorWindow",
-            matches: ["http://*/*", "https://*/*"],
-            js: ['./src/content/monitorWindow.js'],
-            world: 'MAIN',
-            runAt: "document_start"
-        }, {
-            id: (scriptidentifier++).toString() + "_monitorFirebug",
-            matches: ["http://*/*", "https://*/*"],
-            js: ['./src/content/monitorFirebug.js'],
-            world: 'MAIN',
-            runAt: "document_end"
-        }]);
-    }
-});
+function scheduleDetectorReconciliation() {
+    registrationQueue = registrationQueue
+        .catch(() => undefined)
+        .then(async () => {
+            active = (await chrome.storage.sync.get({active: true})).active;
+            await reconcileDetectorScripts(chrome.scripting, active);
+        })
+        .catch((error) => console.error("Failed to reconcile detector scripts", error));
 
-// Register content scripts after page load.
-chrome.webNavigation.onCompleted.addListener((tab) => {
-    if (tab.frameId === 0 && active) {
-        // Register content scripts.
-        chrome.scripting.registerContentScripts([{
-            id: (scriptidentifier++).toString() + "_scanTechniques",
-            matches: ["http://*/*", "https://*/*"],
-            js: ['./src/content/scanTechniques.js'],
-            world: 'MAIN'
-        }]);
-    }
-});
+    return registrationQueue;
+}
 
 /* Functions for ADT detection */
 function checkTrigBreak(tabId) {
