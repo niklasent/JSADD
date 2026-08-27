@@ -1,19 +1,21 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
     <head>
-        <link href="options.css" rel="stylesheet" type="text/css" />
+        <meta charset="utf-8">
+        <link href="options.css" rel="stylesheet">
         <title>JSADD Settings</title>
     </head>
     <body>
         <h1>JSADD Settings</h1>
         <h2>Appearance</h2>
         <input type="checkbox" id="showBadge">
-        <label for="showBadge">Show popup badge</label><br/>
+        <label for="showBadge">Show the number of observed indicator types on the toolbar badge</label><br>
         <input type="checkbox" id="darkMode">
-        <label for="darkMode">Activate dark mode</label><br/>
+        <label for="darkMode">Activate dark mode</label><br>
         <h2>Advanced Settings</h2>
         <input type="checkbox" id="noDebugger">
-        <label for="noDebugger">Prevent JSADD from attaching custom debuggers (silent mode)</label><br/>
+        <label for="noDebugger">Silent mode: do not attach Chrome's debugger API for TrigBreak detection</label><br>
+        <p>Silent mode disables only TrigBreak. Page-based indicators remain active. Findings are indicators and are not a malicious-site verdict.</p>
 
         <div class="flex-container">
             <button id="save">Save</button>
